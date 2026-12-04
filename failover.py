@@ -1,7 +1,7 @@
 """DNS failover for the licence address, run inside the monitor loop (check.py) and by the drill workflow.
 
-Desktop reaches licences through the relay: the A record ``licenses.thredium.app`` points at the relay, which passes
-TCP to the main server. If the relay dies while the main server is fine, this module points the record at the main
+Desktop reaches licences through the relay: the A records of the licence names (``licenses.thredium.app`` and, since
+owner 2026-12-04, ``licenses.socium.tools``) point at the relay, which passes TCP to the main server. If the relay dies while the main server is fine, this module points the record at the main
 server; when the relay is healthy again for a while, it points the record back. The main server keeps its port 443
 closed to everyone but Cloudflare and the relay, and opens it by itself only while the record points at it
 (``licenses-failover/gate.sh`` in socium-infra).
@@ -14,7 +14,10 @@ Environment (repository secrets; without them failover is off):
   CLOUDFLARE_DNS_TOKEN, CLOUDFLARE_ZONE_ID   — token limited to editing DNS of the zone
   FAILOVER_PRIMARY_IP                        — the relay
   FAILOVER_BACKUP_IP                         — the main server
-  FAILOVER_RECORD                            — the record to manage (set in the workflow, not a secret)
+  FAILOVER_RECORD                            — the record(s) to manage, comma-separated (set in the workflow)
+
+Every record moves on the same relay answer (probed once per round under LICENCE_HOST); each keeps its own counters
+and its own issue. A record outside thredium.app is found in its zone (the token must see that zone).
 
 Drill on a test record (never the live one): ``python3 failover.py drill down|up|cleanup``.
 """
@@ -34,6 +37,10 @@ import urllib.request
 CF_API = "https://api.cloudflare.com/client/v4"
 USER_AGENT = "socium-status-monitor/1"
 LICENCE_HOST = "licenses.thredium.app"      # name the relay serves; probes use it even in a drill
+# Every name of the licence server (owner 2026-12-04): failover may move them, dns.py never edits them otherwise.
+LICENCE_HOSTS = ("licenses.thredium.app", "licenses.socium.tools")
+ZONE = "thredium.app"                        # CLOUDFLARE_ZONE_ID is this zone
+ZONES = ("thredium.app", "socium.tools")
 RELAY_PATH = "/health"
 ALIVE_URL = "https://thredium.app/health"   # the same application, through Cloudflare: proves the main server is up
 TIMEOUT_SECONDS = 15
@@ -72,6 +79,49 @@ def cloudflare(cfg: Config, method: str, path: str, body: dict | None = None):
         codes = [e.get("code") for e in data.get("errors", [])]
         raise RuntimeError(f"Cloudflare {method} failed: {codes}")
     return data["result"]
+
+
+def records_from_env() -> list[str]:
+    """``FAILOVER_RECORD``: one licence name or several, comma-separated."""
+    return [name.strip().lower() for name in os.environ.get("FAILOVER_RECORD", "").split(",") if name.strip()]
+
+
+def zone_of(name: str) -> str | None:
+    return next((zone for zone in ZONES if name == zone or name.endswith("." + zone)), None)
+
+
+def zone_id(cfg: Config, name: str) -> str:
+    """Zone id by zone name (CLOUDFLARE_ZONE_ID is thredium.app; the token sees the other zones by name)."""
+    if name == ZONE:
+        return cfg.zone
+    request = urllib.request.Request(f"{CF_API}/zones?name={urllib.parse.quote(name)}", headers={
+        "Authorization": f"Bearer {cfg.token}", "User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        rows = json.loads(response.read())["result"]
+    if len(rows) != 1:
+        raise RuntimeError(f"zone {name} not visible to the token")
+    return rows[0]["id"]
+
+
+def for_record(name: str) -> Config:
+    """The configuration of one managed record, its zone resolved."""
+    cfg = Config(record=name)
+    zone = zone_of(name)
+    if zone is None:
+        raise RuntimeError(f"{name} is in no known zone")
+    cfg.zone = zone_id(cfg, zone)
+    return cfg
+
+
+def once(probe):
+    """``probe`` asked at most once: every licence name in a round shares the relay's answer."""
+    answers: list = []
+
+    def ask():
+        if not answers:
+            answers.append(probe())
+        return answers[0]
+    return ask
 
 
 def a_records(cfg: Config, name: str) -> list:

@@ -99,9 +99,11 @@ def main() -> int:
     repo = os.environ["GITHUB_REPOSITORY"]
     checks = json.loads(Path(__file__).with_name("checks.json").read_text(encoding="utf-8"))["checks"]
     by_label = open_incidents(repo)
-    dns = failover.Config()
+    names = failover.records_from_env()
+    dns = failover.Config(record=",".join(names))
+    dns_configs: list = []  # resolved in the first round: a Cloudflare hiccup at the start must not end the watch
     dns_state: dict = {}
-    print(f"failover: {'on for ' + dns.record if dns.enabled else 'off'}")
+    print(f"failover: {'on for ' + ', '.join(names) if dns.enabled else 'off'}")
     deadline = time.monotonic() + loop_minutes * 60
     while True:
         started = time.monotonic()
@@ -110,10 +112,18 @@ def main() -> int:
         except Exception as error:  # noqa: BLE001 — a GitHub API hiccup must not end a six-hour watch
             print(f"round failed: {type(error).__name__}: {str(error)[:200]}", file=sys.stderr)
         if dns.enabled:
+            # Every licence name moves on the same relay answer, asked once per round (owner 2026-12-04).
+            relay = failover.once(lambda: failover.with_retry(failover.probe_ip, dns.primary))
+            alive = failover.once(lambda: failover.with_retry(failover.probe_url, failover.ALIVE_URL))
             try:
-                run_failover(repo, dns, dns_state, by_label)
+                dns_configs = dns_configs or [failover.for_record(name) for name in names]
             except Exception as error:  # noqa: BLE001 — Cloudflare hiccup: try again next round
-                print(f"failover failed: {type(error).__name__}: {str(error)[:200]}", file=sys.stderr)
+                print(f"failover zones failed: {type(error).__name__}: {str(error)[:200]}", file=sys.stderr)
+            for cfg in dns_configs:
+                try:
+                    run_failover(repo, cfg, dns_state.setdefault(cfg.record, {}), by_label, relay, alive)
+                except Exception as error:  # noqa: BLE001 — Cloudflare hiccup: try again next round
+                    print(f"failover {cfg.record} failed: {type(error).__name__}: {str(error)[:200]}", file=sys.stderr)
         sys.stdout.flush()
         wait = interval - (time.monotonic() - started)
         if time.monotonic() + max(wait, 0) >= deadline:
@@ -151,10 +161,11 @@ def run_round(repo: str, checks: list, by_label: dict) -> None:
     print(f"{stamp}: {len(checks) - failures}/{len(checks)} checks passed")
 
 
-def run_failover(repo: str, cfg: "failover.Config", state: dict, by_label: dict) -> None:
+def run_failover(repo: str, cfg: "failover.Config", state: dict, by_label: dict, relay_probe=None,
+                 alive_probe=None) -> None:
     """Switch the licence record between relay and main server; one issue (label failover:<record>) while switched."""
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    result = failover.step(cfg, state)
+    result = failover.step(cfg, state, relay_probe=relay_probe, alive_probe=alive_probe)
     print(f"failover {cfg.record}: {result['where']}{' (switched)' if result['changed'] else ''} — {result['reason']}")
     label, guard_label = f"failover:{cfg.record}", f"failover:guard:{cfg.record}"
     issue, guard = by_label.get(label), by_label.get(guard_label)

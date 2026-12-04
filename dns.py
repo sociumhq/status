@@ -5,8 +5,10 @@
   python3 dns.py replace NAME old|new — socium.tools only: parking A/AAAA/CNAME of NAME -> a main server
   python3 dns.py create NAME old|new — new proxied A record NAME (refused if the name has any record)
   python3 dns.py delete NAME      — remove the A/AAAA/CNAME records of one retired subdomain (MX/TXT stay)
+  python3 dns.py licence NAME     — a licence name's first record: non-proxied A NAME -> relay, TTL 300 (refused if the
+                                    name has any record); failover.py manages it afterwards (owner 2026-12-04)
 
-Guards: only names in the zone thredium.app, never licenses.thredium.app (failover.py owns it), only A records that
+Guards: only names in the zone thredium.app, never a licence name (failover.py owns them), only A records that
 currently point at the other known main-server address. Secrets: CLOUDFLARE_DNS_TOKEN, CLOUDFLARE_ZONE_ID,
 FAILOVER_PRIMARY_IP (relay), OLD_MAIN_IP, NEW_MAIN_IP.
 """
@@ -17,25 +19,14 @@ import sys
 
 import failover
 
-ZONE = "thredium.app"
-ZONES = ("thredium.app", "socium.tools")
+ZONE = failover.ZONE
+ZONES = failover.ZONES
 # Names `delete` never touches: the sites, cabinets, store and the Socium admin (and licences, guarded separately).
 KEEP = {"thredium.app", "www.thredium.app", "app.thredium.app", "socium.tools", "www.socium.tools", "app.socium.tools",
         "market.socium.tools", "admin.socium.tools"}
 
 
-def zone_id(cfg, name: str) -> str:
-    """Zone id by name (the token is limited to its zones; CLOUDFLARE_ZONE_ID is thredium.app)."""
-    if name == ZONE:
-        return cfg.zone
-    import urllib.request, json
-    request = urllib.request.Request(f"{failover.CF_API}/zones?name={name}", headers={
-        "Authorization": f"Bearer {cfg.token}", "User-Agent": failover.USER_AGENT})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        rows = json.loads(response.read())["result"]
-    if len(rows) != 1:
-        raise RuntimeError(f"zone {name} not visible to the token")
-    return rows[0]["id"]
+zone_id = failover.zone_id
 
 
 def label(ip: str) -> str:
@@ -64,7 +55,7 @@ def main() -> int:
         return 0
     if len(sys.argv) == 4 and sys.argv[1] == "set" and sys.argv[3] in ("old", "new"):
         name, side = sys.argv[2].strip().lower(), sys.argv[3]
-        if not (name == zone or name.endswith("." + zone)) or name == failover.LICENCE_HOST:
+        if not (name == zone or name.endswith("." + zone)) or name in failover.LICENCE_HOSTS:
             print(f"refused: {name}")
             return 1
         want = os.environ["NEW_MAIN_IP" if side == "new" else "OLD_MAIN_IP"]
@@ -87,7 +78,7 @@ def main() -> int:
     if len(sys.argv) == 4 and sys.argv[1] == "create" and sys.argv[3] in ("old", "new"):
         # New proxied A record at one of the two main servers; refuses if any record of that name exists.
         name, side = sys.argv[2].strip().lower(), sys.argv[3]
-        if not (name == zone or name.endswith("." + zone)) or name == failover.LICENCE_HOST:
+        if not (name == zone or name.endswith("." + zone)) or name in failover.LICENCE_HOSTS:
             print(f"refused: {name}")
             return 1
         import urllib.parse
@@ -104,8 +95,8 @@ def main() -> int:
     if len(sys.argv) == 4 and sys.argv[1] == "replace" and sys.argv[3] in ("old", "new"):
         # socium.tools only: drop the registrar's parking A/AAAA/CNAME of NAME and point it at a main server.
         name, side = sys.argv[2].strip().lower(), sys.argv[3]
-        if zone != "socium.tools" or not (name == zone or name.endswith("." + zone)):
-            print(f"refused: replace works only inside socium.tools ({name})")
+        if zone != "socium.tools" or not (name == zone or name.endswith("." + zone)) or name in failover.LICENCE_HOSTS:
+            print(f"refused: replace works only inside socium.tools, never on a licence name ({name})")
             return 1
         import urllib.parse
         rows = failover.cloudflare(cfg, "GET", f"/dns_records?name={urllib.parse.quote(name)}") or []
@@ -121,7 +112,7 @@ def main() -> int:
     if len(sys.argv) in (3, 4) and sys.argv[1] == "delete":  # the workflow also passes the side; unused here
         # A retired subdomain (owner 2026-11-27: admin.thredium.app — Admin lives on admin.socium.tools only).
         name = sys.argv[2].strip().lower()
-        if not name.endswith("." + zone) or name in KEEP or name == failover.LICENCE_HOST:
+        if not name.endswith("." + zone) or name in KEEP or name in failover.LICENCE_HOSTS:
             print(f"refused: {name}")
             return 1
         import urllib.parse
@@ -134,6 +125,23 @@ def main() -> int:
             failover.cloudflare(cfg, "DELETE", f"/dns_records/{r['id']}")
             print(f"{name}: removed {r['type']} {label(r['content']) if r['type'] == 'A' else r['content']}")
         return 0
+    if len(sys.argv) in (3, 4) and sys.argv[1] == "licence":  # the workflow also passes the side; unused here
+        # The licence server's new name (owner 2026-12-04): its own record, at the relay, never proxied.
+        name = sys.argv[2].strip().lower()
+        relay = os.environ.get("FAILOVER_PRIMARY_IP", "")
+        if name not in failover.LICENCE_HOSTS or failover.zone_of(name) != zone or not relay:
+            print(f"refused: {name} (a licence name in zone {zone}, relay address set)")
+            return 1
+        import urllib.parse
+        existing = failover.cloudflare(cfg, "GET", f"/dns_records?name={urllib.parse.quote(name)}") or []
+        if existing:
+            print(f"refused: {name} already has {[r['type'] for r in existing]}")
+            return 1
+        failover.cloudflare(cfg, "POST", "/dns_records", {"type": "A", "name": name, "content": relay, "ttl": 300,
+                                                       "proxied": False, "comment": "socium-status dns.py licence"})
+        row = failover.a_records(cfg, name)[0]
+        print(f"{name}: created -> {label(row['content'])} (proxied={row['proxied']}, ttl={row['ttl']})")
+        return 0 if row["content"] == relay and not row["proxied"] else 1
     print(__doc__)
     return 2
 
