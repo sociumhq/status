@@ -101,7 +101,9 @@ def main() -> int:
     by_label = open_incidents(repo)
     names = failover.records_from_env()
     dns = failover.Config(record=",".join(names))
-    dns_configs: list = []  # resolved in the first round: a Cloudflare hiccup at the start must not end the watch
+    # Each name is resolved on its own, in the first round that reaches Cloudflare: a hiccup at the start must not
+    # end the watch, and a name whose zone cannot be read must not stop the other name's failover.
+    dns_configs: dict = {}
     dns_state: dict = {}
     print(f"failover: {'on for ' + ', '.join(names) if dns.enabled else 'off'}")
     deadline = time.monotonic() + loop_minutes * 60
@@ -115,15 +117,13 @@ def main() -> int:
             # Every licence name moves on the same relay answer, asked once per round (owner 2026-12-04).
             relay = failover.once(lambda: failover.with_retry(failover.probe_ip, dns.primary))
             alive = failover.once(lambda: failover.with_retry(failover.probe_url, failover.ALIVE_URL))
-            try:
-                dns_configs = dns_configs or [failover.for_record(name) for name in names]
-            except Exception as error:  # noqa: BLE001 — Cloudflare hiccup: try again next round
-                print(f"failover zones failed: {type(error).__name__}: {str(error)[:200]}", file=sys.stderr)
-            for cfg in dns_configs:
+            for name in names:
                 try:
-                    run_failover(repo, cfg, dns_state.setdefault(cfg.record, {}), by_label, relay, alive)
+                    if name not in dns_configs:
+                        dns_configs[name] = failover.for_record(name)
+                    run_failover(repo, dns_configs[name], dns_state.setdefault(name, {}), by_label, relay, alive)
                 except Exception as error:  # noqa: BLE001 — Cloudflare hiccup: try again next round
-                    print(f"failover {cfg.record} failed: {type(error).__name__}: {str(error)[:200]}", file=sys.stderr)
+                    print(f"failover {name} failed: {type(error).__name__}: {str(error)[:200]}", file=sys.stderr)
         sys.stdout.flush()
         wait = interval - (time.monotonic() - started)
         if time.monotonic() + max(wait, 0) >= deadline:
