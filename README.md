@@ -9,6 +9,7 @@
 
 | Проверка | Адрес | Важность |
 | --- | --- | --- |
+| Проверка лицензий через прокладку, новое имя | `https://licenses.socium.tools/health` | критично |
 | Проверка лицензий через прокладку | `https://licenses.thredium.app/health` | критично |
 | Сервер лицензий готов (база, Redis, worker) | `https://licenses.thredium.app/api/v1/health/ready` | критично |
 | Сайт | `https://thredium.app/` | важно |
