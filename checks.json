@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "id": "licenses-socium-health",
+      "name": "Проверка лицензий licenses.socium.tools (через прокладку)",
+      "url": "https://licenses.socium.tools/health",
+      "expect_status": 200,
+      "critical": true
+    },
+    {
       "id": "licenses-health",
       "name": "Проверка лицензий (через прокладку)",
       "url": "https://licenses.thredium.app/health",

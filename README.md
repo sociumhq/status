@@ -9,6 +9,7 @@
 
 | Проверка | Адрес | Важность |
 | --- | --- | --- |
+| Проверка лицензий через прокладку, новое имя | `https://licenses.socium.tools/health` | критично |
 | Проверка лицензий через прокладку | `https://licenses.thredium.app/health` | критично |
 | Сервер лицензий готов (база, Redis, worker) | `https://licenses.thredium.app/api/v1/health/ready` | критично |
 | Сайт | `https://thredium.app/` | важно |
@@ -35,7 +36,15 @@ Desktop проверяет лицензии через прокладку: за�
 Выключить: `FAILOVER_RECORD: ""` в `.github/workflows/monitor.yml`. Учения на тестовой записи
 `failover-test.thredium.app`: Actions → failover-drill → `down`, затем `up`, затем `cleanup`.
 
-Токен Cloudflare (`CLOUDFLARE_DNS_TOKEN`) может только править DNS зоны `thredium.app`; вносит его владелец домена.
+С 04.12.2026 у сервера лицензий два имени: `licenses.socium.tools` (новое) и `licenses.thredium.app` (тот же
+сервер). `FAILOVER_RECORD` принимает несколько имён через запятую: прокладку проверяем один раз за круг, каждую
+запись переключаем по этому ответу, у каждой свой issue. Запись в зоне `socium.tools` монитор находит по имени
+зоны, токену нужна и эта зона. Первую запись нового имени создаёт Actions → dns → `licence`, зона `socium.tools`,
+имя `licenses.socium.tools`: A без прокси на прокладку, TTL 5 минут; запускает владелец. Остальные команды `dns.py`
+имена лицензий не трогают.
+
+Токен Cloudflare (`CLOUDFLARE_DNS_TOKEN`) может только править DNS зон `thredium.app` и `socium.tools`; вносит его
+владелец домена.
 
 ## Telegram
 
