@@ -1,0 +1,35 @@
+# Line endings: LF in the repository and in every checkout,
+# on Windows and on Mac alike. Git still detects binary files itself; the usual ones are named so a
+# wrong guess can never rewrite them.
+* text=auto eol=lf
+
+# Windows command files run only with CRLF.
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.icns binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.mp3 binary
+*.mp4 binary
+*.mov binary
+*.webm binary
+*.wav binary
+*.zip binary
+*.gz binary
+*.7z binary
+*.exe binary
+*.dll binary
+*.pyd binary
+*.so binary
+*.dylib binary
