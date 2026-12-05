@@ -1,0 +1,30 @@
+name: expiry
+
+# Once a day: registration expiry of the product domains (public RDAP) and the TLS certificate expiry of every name
+# the uptime checks use (expiry.py). A warning goes to Telegram at most once a UTC day per name; the open issues
+# labelled expiry:* are the state. A missed scheduled day is harmless: the warning starts 30 days ahead.
+on:
+  schedule:
+    - cron: "41 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: expiry
+  cancel-in-progress: false
+
+jobs:
+  expiry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Check domain and certificate expiry
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python3 expiry.py

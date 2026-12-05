@@ -1,0 +1,10 @@
+{
+  "objectClassName": "domain",
+  "ldhName": "example.app",
+  "status": ["client transfer prohibited"],
+  "events": [
+    {"eventAction": "registration", "eventDate": "2026-07-01T09:53:25.681Z"},
+    {"eventAction": "expiration", "eventDate": "2027-07-01T09:53:25.681Z"},
+    {"eventAction": "last update of RDAP database", "eventDate": "2026-12-05T19:59:33.159Z"}
+  ]
+}

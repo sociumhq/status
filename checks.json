@@ -26,14 +26,74 @@
       "name": "Сайт thredium.app",
       "url": "https://thredium.app/",
       "expect_status": 200,
-      "critical": false
+      "critical": false,
+      "expect_text": ["<meta property=\"og:site_name\" content=\"Thredium\">"]
     },
     {
       "id": "cabinet",
-      "name": "Кабинет app.thredium.app",
-      "url": "https://app.thredium.app/",
+      "name": "Кабинет account.thredium.app",
+      "url": "https://account.thredium.app/",
       "expect_status": 200,
-      "critical": false
+      "critical": false,
+      "expect_text": ["data-app=\"cabinet-thredium\""]
+    },
+    {
+      "id": "cabinet-old-name",
+      "name": "Старый адрес кабинета app.thredium.app ведёт в кабинет",
+      "url": "https://app.thredium.app/",
+      "expect_status": 302,
+      "critical": false,
+      "follow_redirects": false,
+      "expect_location": "https://account.thredium.app/"
+    },
+    {
+      "id": "socium-site",
+      "name": "Сайт socium.tools",
+      "url": "https://socium.tools/",
+      "expect_status": 200,
+      "critical": false,
+      "expect_text": ["<meta property=\"og:site_name\" content=\"Socium\">", "data-app=\"site\""]
+    },
+    {
+      "id": "socium-market",
+      "name": "Маркет market.socium.tools",
+      "url": "https://market.socium.tools/",
+      "expect_status": 200,
+      "critical": false,
+      "expect_text": ["data-app=\"market\""]
+    },
+    {
+      "id": "socium-api",
+      "name": "API api.socium.tools",
+      "url": "https://api.socium.tools/api/v1/health/ready",
+      "expect_status": 200,
+      "critical": false,
+      "expect_json": {"status": "ok"}
+    },
+    {
+      "id": "socium-cabinet",
+      "name": "Кабинет account.socium.tools",
+      "url": "https://account.socium.tools/",
+      "expect_status": 200,
+      "critical": false,
+      "expect_text": ["data-app=\"cabinet\""]
+    },
+    {
+      "id": "instarium-site",
+      "name": "Сайт instarium.app",
+      "url": "https://instarium.app/",
+      "expect_status": 200,
+      "critical": false,
+      "expect_text": ["<meta property=\"og:site_name\" content=\"Instarium\">"]
+    },
+    {
+      "id": "instarium-cabinet",
+      "name": "Кабинет account.instarium.app",
+      "url": "https://account.instarium.app/",
+      "expect_status": 200,
+      "critical": false,
+      "expect_text": ["data-app=\"cabinet-instarium\""]
     }
-  ]
+  ],
+  "domains": ["thredium.app", "instarium.app", "socium.tools"]
 }

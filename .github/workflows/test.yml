@@ -1,0 +1,23 @@
+name: test
+
+# Offline tests of the monitor scripts (no network, no secrets).
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Compile
+        run: python3 -m py_compile check.py dns.py expiry.py failover.py
+      - name: checks.json
+        run: python3 -c "import check; print(len(check.load_checks()), 'checks')"
+      - name: Unit tests
+        run: python3 -m unittest discover -s tests -v
