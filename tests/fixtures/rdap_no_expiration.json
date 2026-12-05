@@ -1,0 +1,8 @@
+{
+  "objectClassName": "domain",
+  "ldhName": "example.tools",
+  "events": [
+    {"eventAction": "registration", "eventDate": "2026-11-20T18:49:30.355Z"},
+    {"eventAction": "last changed", "eventDate": "2026-11-25T18:49:35.4Z"}
+  ]
+}

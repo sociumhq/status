@@ -8,13 +8,18 @@ Actions.
 ## Что здесь
 
 Проверки сервисов Socium из GitHub Actions: `check.py` читает адреса из `checks.json`, при сбое открывает задачу
-и пишет в Telegram. `failover.py` и `dns.py` работают с записями DNS. Как всё устроено — в [README.md](README.md).
+и пишет в Telegram. `expiry.py` раз в сутки проверяет сроки доменов и TLS-сертификатов. `failover.py` и `dns.py`
+работают с записями DNS. Как всё устроено — в [README.md](README.md).
 
 ## Правила
 
 - Секреты, внутренние адреса и адрес Admin сюда не кладём: ни в код, ни в `checks.json`, ни в тексты. Нужный
   закрытый адрес проверка берёт из секрета Actions (правило 16).
-- Новая проверка — строка в `checks.json`: `id`, `name`, `url`, `expect_status`, `critical`.
+- Новая проверка — строка в `checks.json`: `id`, `name`, `url`, `expect_status`, `critical` и признак ответа
+  (`expect_text`, `expect_json` или `expect_location`), чтобы заглушка с кодом 200 не считалась рабочей. Признак
+  берём из живой страницы, устойчивый к правке текстов (`og:site_name`, `data-app`).
+- Новый домен продукта — в `checks.json` → `domains`. Сертификаты проверяются у всех имён из `checks.json` и у
+  имён лицензий из `failover.LICENCE_HOSTS`.
 - Команды `dns.yml` и `failover-drill.yml` меняют боевые записи DNS. Запускает их человек.
 - Правка `failover.py`, `dns.py` и расписания — это правка прода: в PR до слияния записаны проверка до, команда
   отката и проверка после (правило 22).
@@ -23,8 +28,8 @@ Actions.
 ## Проверка
 
 ```bash
-python -m py_compile check.py dns.py failover.py
-python -c "import json; json.load(open('checks.json', encoding='utf-8'))"
+python3 -m py_compile check.py dns.py expiry.py failover.py
+python3 -m unittest discover -s tests -v   # без сети; то же гоняет test.yml на каждый PR
+python3 check.py --dry-run                 # живые адреса, без issue и Telegram
+python3 expiry.py --dry-run                # сроки, без issue и Telegram
 ```
-
-Своих тестов в репозитории нет.

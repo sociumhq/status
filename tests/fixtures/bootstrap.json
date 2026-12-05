@@ -1,0 +1,8 @@
+{
+  "version": "1.0",
+  "services": [
+    [["app", "dev"], ["https://rdap.registry-a.example/rdap/"]],
+    [["tools", "zone"], ["http://rdap.registry-b.example/rdap/", "https://rdap.registry-b.example/rdap/"]],
+    [["co.example"], ["https://rdap.second-level.example/"]]
+  ]
+}
