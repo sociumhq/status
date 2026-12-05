@@ -5,8 +5,15 @@ fails both times opens one issue labelled ``down:<id>`` and sends one Telegram m
 issue is closed with the downtime and a «recovered» message goes out. Open issues are the state, so nothing is kept
 between runs and a run never repeats an alert.
 
+A check passes when the status is ``expect_status`` and, if the check names them, the answer carries its own
+content: every string of ``expect_text`` in the body, every key/value of ``expect_json`` in a JSON object body, or
+(with ``"follow_redirects": false``) the ``Location`` of ``expect_location``. A parking page or a default web server
+page answers 200 as well, so a 200 alone is not proof that the right service is up.
+
 Environment: GITHUB_TOKEN and GITHUB_REPOSITORY (given by Actions); TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID
 (repository secrets, optional: without them only issues are used).
+
+``python3 check.py --dry-run`` runs every check once and only prints the results (no GitHub, no Telegram).
 """
 from __future__ import annotations
 
@@ -27,23 +34,110 @@ RETRY_SECONDS = 20
 TIMEOUT_SECONDS = 15
 USER_AGENT = "socium-status-monitor/1"
 API = "https://api.github.com"
+MAX_BODY_BYTES = 2 * 1024 * 1024   # the largest checked page is far below this
+REQUIRED_KEYS = {"id": str, "name": str, "url": str, "expect_status": int, "critical": bool}
+OPTIONAL_KEYS = {"expect_text": list, "expect_json": dict, "expect_location": str, "follow_redirects": bool}
+
+
+class _KeepRedirect(urllib.request.HTTPRedirectHandler):
+    """Hand a 3xx back as an HTTPError, so a redirect check sees the status and the Location itself."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def fetch(url: str, follow_redirects: bool = True) -> tuple[int, str, bytes]:
+    """One HTTP GET: (status, Location header, body). Raises on DNS, TLS, timeout or a refused connection."""
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    opener = urllib.request.build_opener() if follow_redirects else urllib.request.build_opener(_KeepRedirect)
+    try:
+        with opener.open(request, timeout=TIMEOUT_SECONDS) as response:
+            return response.status, response.headers.get("Location", ""), response.read(MAX_BODY_BYTES)
+    except urllib.error.HTTPError as error:
+        location = error.headers.get("Location", "") if error.headers else ""
+        error.close()
+        return error.code, location, b""
+
+
+def judge(check: dict, status: int, location: str, body: bytes) -> str | None:
+    """None when the answer is the one the check expects, otherwise a short description of what is wrong."""
+    if status != check.get("expect_status", 200):
+        return f"HTTP {status}"
+    expected_location = check.get("expect_location")
+    if expected_location is not None and location != expected_location:
+        return f"HTTP {status}, redirect to {location[:120] or 'nowhere'}"
+    text = body.decode("utf-8", errors="replace")
+    for marker in check.get("expect_text", []):
+        if marker not in text:
+            return f"HTTP {status}, page marker missing: {marker}"
+    expected_json = check.get("expect_json")
+    if expected_json:
+        try:
+            data = json.loads(text)
+        except ValueError:
+            return f"HTTP {status}, answer is not JSON"
+        if not isinstance(data, dict):
+            return f"HTTP {status}, JSON answer is not an object"
+        for key, value in expected_json.items():
+            if data.get(key) != value:
+                return f"HTTP {status}, JSON {key}={str(data.get(key))[:60]!r}"
+    return None
 
 
 def probe(check: dict) -> tuple[bool, str]:
-    """One HTTP GET: (ok, short reason)."""
-    request = urllib.request.Request(check["url"], headers={"User-Agent": USER_AGENT})
+    """One check: (ok, short reason)."""
     started = time.monotonic()
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-            status = response.status
-    except urllib.error.HTTPError as error:
-        status = error.code
+        status, location, body = fetch(check["url"], check.get("follow_redirects", True))
     except Exception as error:  # noqa: BLE001 — DNS, TLS, timeout, refused: all mean «down»
         return False, f"{type(error).__name__}: {str(error)[:160]}"
     elapsed = int((time.monotonic() - started) * 1000)
-    if status != check.get("expect_status", 200):
-        return False, f"HTTP {status} ({elapsed} ms)"
+    try:
+        problem = judge(check, status, location, body)
+    except Exception as error:  # noqa: BLE001 — a malformed entry in checks.json must not end the round
+        problem = f"checks.json entry malformed ({type(error).__name__})"
+    if problem:
+        return False, f"{problem} ({elapsed} ms)"
     return True, f"HTTP {status} ({elapsed} ms)"
+
+
+def load_checks(path: Path | None = None, strict: bool = True) -> list[dict]:
+    """checks.json, validated, so a typo in a key fails the test workflow instead of silently weakening a check.
+
+    The monitor itself loads with ``strict=False``: a mistake is printed and the watch goes on, because a monitor
+    that stops on a typo watches nothing.
+    """
+    path = path or Path(__file__).with_name("checks.json")
+    checks = json.loads(path.read_text(encoding="utf-8"))["checks"]
+    try:
+        validate(checks)
+    except ValueError as error:
+        if strict:
+            raise
+        print(f"{error} (the watch goes on; fix checks.json)", file=sys.stderr)
+    return checks
+
+
+def validate(checks: list) -> None:
+    seen: set = set()
+    for check in checks:
+        if not isinstance(check, dict):
+            raise ValueError("checks.json: every check must be an object")
+        for key, kind in REQUIRED_KEYS.items():
+            if type(check.get(key)) is not kind:
+                raise ValueError(f"checks.json: {check.get('id', '?')}: {key} must be {kind.__name__}")
+        for key, value in check.items():
+            if key not in REQUIRED_KEYS and type(value) is not OPTIONAL_KEYS.get(key):
+                raise ValueError(f"checks.json: {check['id']}: unknown or malformed key {key}")
+        if not check["url"].startswith("https://"):
+            raise ValueError(f"checks.json: {check['id']}: url must be https")
+        if not all(isinstance(marker, str) and marker for marker in check.get("expect_text", [])):
+            raise ValueError(f"checks.json: {check['id']}: expect_text must hold non-empty strings")
+        if "expect_location" in check and check.get("follow_redirects", True):
+            raise ValueError(f"checks.json: {check['id']}: expect_location needs \"follow_redirects\": false")
+        if check["id"] in seen:
+            raise ValueError(f"checks.json: duplicate id {check['id']}")
+        seen.add(check["id"])
 
 
 def check_with_retry(check: dict) -> tuple[bool, str]:
@@ -94,10 +188,17 @@ def main() -> int:
     run the open incidents are kept in memory (read once at the start), so a fresh issue is never opened twice.
     """
     args = sys.argv[1:]
+    checks = load_checks(strict=False)
+    if "--dry-run" in args:
+        failures = 0
+        for check in checks:
+            ok, reason = probe(check)
+            failures += not ok
+            print(f"{'OK  ' if ok else 'DOWN'} {check['id']}: {reason}")
+        return 1 if failures else 0
     loop_minutes = int(args[args.index("--loop-minutes") + 1]) if "--loop-minutes" in args else 0
     interval = int(args[args.index("--interval") + 1]) if "--interval" in args else 300
     repo = os.environ["GITHUB_REPOSITORY"]
-    checks = json.loads(Path(__file__).with_name("checks.json").read_text(encoding="utf-8"))["checks"]
     by_label = open_incidents(repo)
     names = failover.records_from_env()
     dns = failover.Config(record=",".join(names))
