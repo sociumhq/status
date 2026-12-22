@@ -265,6 +265,48 @@ class MarkerTest(unittest.TestCase):
         self.assertEqual(check.judge(redirect, 200, "", b""), "HTTP 200")
 
 
+class TelegramTest(unittest.TestCase):
+    SET = {"TELEGRAM_BOT_TOKEN": "123:abc", "TELEGRAM_CHAT_ID": "-100"}
+
+    def _problem(self, env, answer=None):
+        def urlopen(url, timeout=None):
+            self.assertIn("/getChat?chat_id=-100", url)
+            if isinstance(answer, Exception):
+                raise answer
+            return mock.Mock(read=lambda: b"{}")
+        with mock.patch.dict(check.os.environ, env, clear=True), mock.patch.object(check.urllib.request, "urlopen", urlopen):
+            return check.telegram_problem()
+
+    def test_a_missing_secret_is_named(self):
+        self.assertIn("TELEGRAM_BOT_TOKEN и TELEGRAM_CHAT_ID", self._problem({}))
+        # A secret that is not set reaches the workflow as an empty string.
+        self.assertIn("TELEGRAM_CHAT_ID", self._problem(dict(self.SET, TELEGRAM_CHAT_ID="")))
+
+    def test_the_chat_is_asked_and_the_token_is_never_printed(self):
+        self.assertIsNone(self._problem(self.SET))
+        for error in (check.urllib.error.HTTPError("https://api.telegram.org/bot123:abc/getChat", 401, "no", {}, None), TimeoutError()):
+            problem = self._problem(self.SET, error)
+            self.assertTrue(problem)
+            self.assertNotIn("123:abc", problem)
+
+    def test_the_run_is_red_when_nobody_is_told(self):
+        for problem, code in (("нет секрета", 1), (None, 0)):
+            with mock.patch.object(check, "telegram_problem", lambda p=problem: p), mock.patch.object(sys, "argv", ["check.py", "--telegram"]), \
+                    mock.patch("builtins.print"):
+                self.assertEqual(check.main(), code)
+
+    def test_a_dropped_message_leaves_a_line_in_the_log(self):
+        with mock.patch.dict(check.os.environ, {}, clear=True), mock.patch("builtins.print") as told:
+            check.telegram("Сервер лежит")
+        self.assertIn("Сервер лежит", told.call_args.args[0])
+
+    def test_both_workflows_ask_first(self):
+        for name in ("monitor", "expiry"):
+            text = (ROOT / ".github" / "workflows" / f"{name}.yml").read_text(encoding="utf-8")
+            self.assertIn("python3 check.py --telegram", text)
+            self.assertNotIn("needs:", text, "the watch never waits for Telegram")
+
+
 class ChecksFileTest(unittest.TestCase):
     def test_checks_json_is_valid(self):
         checks = check.load_checks()

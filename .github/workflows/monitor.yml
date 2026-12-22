@@ -18,6 +18,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Red at once when the messages would reach nobody; the watch itself does not wait for it and goes on.
+  telegram:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Someone reads the messages
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python3 check.py --telegram
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 355

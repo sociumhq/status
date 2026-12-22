@@ -93,7 +93,23 @@
       "expect_status": 200,
       "critical": false,
       "expect_text": ["data-app=\"cabinet-instarium\""]
+    },
+    {
+      "id": "xorium-site",
+      "name": "Сайт xorium.app",
+      "url": "https://xorium.app/",
+      "expect_status": 200,
+      "critical": false,
+      "expect_text": ["<meta property=\"og:site_name\" content=\"Xorium\">"]
+    },
+    {
+      "id": "xorium-cabinet",
+      "name": "Кабинет account.xorium.app",
+      "url": "https://account.xorium.app/",
+      "expect_status": 200,
+      "critical": false,
+      "expect_text": ["data-app=\"cabinet-xium\""]
     }
   ],
-  "domains": ["thredium.app", "instarium.app", "socium.tools"]
+  "domains": ["thredium.app", "instarium.app", "xorium.app", "socium.tools"]
 }

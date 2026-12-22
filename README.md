@@ -21,6 +21,8 @@
 | Кабинет Socium | `https://account.socium.tools/` | `data-app="cabinet"` | важно |
 | Сайт Instarium | `https://instarium.app/` | `og:site_name` = Instarium | важно |
 | Кабинет Instarium | `https://account.instarium.app/` | `data-app="cabinet-instarium"` | важно |
+| Сайт Xorium | `https://xorium.app/` | `og:site_name` = Xorium | важно |
+| Кабинет Xorium | `https://account.xorium.app/` | `data-app="cabinet-xium"` | важно |
 
 Код ответа 200 сам по себе ничего не доказывает: заглушка регистратора или пустая страница веб-сервера тоже
 отвечают 200. Поэтому проверка сайта или кабинета ищет в ответе свой признак: имя сайта в `og:site_name` или
@@ -65,11 +67,22 @@ Desktop проверяет лицензии через прокладку: за�
 Нужны два секрета репозитория (Settings → Secrets and variables → Actions):
 `TELEGRAM_BOT_TOKEN` — токен бота, `TELEGRAM_CHAT_ID` — чат или канал, куда он пишет. Без них работают только issue.
 
+До декабря 2026 секретов не было, и монитор молча никому не писал. Теперь каждый запуск `monitor` и `expiry` начинает
+с задачи `telegram` (`python3 check.py --telegram`): она спрашивает у Telegram чат, ничего не отправляя. Нет секрета,
+неверный токен или бота нет в чате — запуск красный, GitHub присылает письмо. Сама проверка адресов при этом идёт.
+
+Проверить после смены секретов: Actions → `expiry` → Run workflow, задача `telegram` должна быть зелёной.
+
+## Почта
+
+Почтовый сервер отсюда не проверить: снаружи открыт только порт 25, а GitHub исходящие соединения на него закрывает.
+За отправкой следит Admin: три неудачные попытки подряд — сообщение сотрудникам в Telegram.
+
 ## Сроки доменов и сертификатов (с 05.12.2026)
 
 Раз в сутки ([`expiry.yml`](.github/workflows/expiry.yml), [`expiry.py`](expiry.py)) монитор проверяет:
 
-- срок регистрации доменов из `checks.json` → `domains` (`thredium.app`, `instarium.app`, `socium.tools`) по
+- срок регистрации доменов из `checks.json` → `domains` (`thredium.app`, `instarium.app`, `xorium.app`, `socium.tools`) по
   открытому RDAP: адрес реестра берётся из списка IANA, запасной путь — `rdap.org`;
 - срок TLS-сертификата каждого имени, которое проверяет монитор (адреса из `checks.json` и имена лицензий).
 

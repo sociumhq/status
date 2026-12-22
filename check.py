@@ -164,6 +164,7 @@ def github(method: str, path: str, body: dict | None = None):
 def telegram(text: str) -> None:
     token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
     if not token or not chat:
+        print(f"NOT TOLD, Telegram is not set up: {text}", file=sys.stderr)
         return
     data = urllib.parse.urlencode({"chat_id": chat, "text": text, "disable_web_page_preview": "true"}).encode()
     try:
@@ -171,6 +172,26 @@ def telegram(text: str) -> None:
             f"https://api.telegram.org/bot{token}/sendMessage", data=data), timeout=20).read()
     except Exception as error:  # noqa: BLE001 — the issue is still there; never fail the run on Telegram
         print(f"telegram failed: {type(error).__name__}", file=sys.stderr)
+
+
+def telegram_problem() -> str | None:
+    """None when a message would reach the chat, otherwise why not. Nothing is sent: the bot is asked for the chat.
+
+    The two secrets were never set, every message was dropped without a word, and the outages of 9 and 21 December 2026
+    were seen by nobody (audit 2026-12-21, В2).
+    """
+    missing = [name for name in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID") if not os.environ.get(name)]
+    if missing:
+        return f"нет секрета {' и '.join(missing)}"
+    query = urllib.parse.urlencode({"chat_id": os.environ["TELEGRAM_CHAT_ID"]})
+    try:
+        urllib.request.urlopen(f"https://api.telegram.org/bot{os.environ['TELEGRAM_BOT_TOKEN']}/getChat?{query}", timeout=20).read()
+    except urllib.error.HTTPError as error:
+        # The address holds the token: only the number is printed.
+        return f"Telegram ответил {error.code}: неверный токен или бот не добавлен в чат"
+    except Exception as error:  # noqa: BLE001 — Telegram itself is away; the watch goes on
+        return f"Telegram не ответил ({type(error).__name__})"
+    return None
 
 
 def open_incidents(repo: str) -> dict:
@@ -188,6 +209,10 @@ def main() -> int:
     run the open incidents are kept in memory (read once at the start), so a fresh issue is never opened twice.
     """
     args = sys.argv[1:]
+    if "--telegram" in args:
+        problem = telegram_problem()
+        print(f"::error::Сообщения о сбоях никому не приходят: {problem}" if problem else "Telegram: чат доступен")
+        return 1 if problem else 0
     checks = load_checks(strict=False)
     if "--dry-run" in args:
         failures = 0
