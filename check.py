@@ -54,9 +54,14 @@ def fetch(url: str, follow_redirects: bool = True) -> tuple[int, str, bytes]:
         with opener.open(request, timeout=TIMEOUT_SECONDS) as response:
             return response.status, response.headers.get("Location", ""), response.read(MAX_BODY_BYTES)
     except urllib.error.HTTPError as error:
-        location = error.headers.get("Location", "") if error.headers else ""
-        error.close()
-        return error.code, location, b""
+        # A refusal has a body too: «sign in first» (401) of our API is an answer, the same number of a stranger is not.
+        with error:
+            location = error.headers.get("Location", "") if error.headers else ""
+            try:
+                body = error.read(MAX_BODY_BYTES)
+            except Exception:  # noqa: BLE001 — the status is known, a body that stopped half-way changes nothing
+                body = b""
+        return error.code, location, body
 
 
 def judge(check: dict, status: int, location: str, body: bytes) -> str | None:

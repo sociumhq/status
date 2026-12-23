@@ -116,6 +116,46 @@
       "expect_status": 200,
       "critical": false,
       "expect_text": ["data-app=\"cabinet-xium\""]
+    },
+    {
+      "id": "cabinet-api",
+      "name": "Вход и покупка в account.thredium.app",
+      "url": "https://account.thredium.app/api/customer/me",
+      "expect_status": 401,
+      "critical": false,
+      "expect_json": {"detail": "Not authenticated"}
+    },
+    {
+      "id": "socium-cabinet-api",
+      "name": "Вход и покупка в account.socium.tools",
+      "url": "https://account.socium.tools/api/customer/me",
+      "expect_status": 401,
+      "critical": false,
+      "expect_json": {"detail": "Not authenticated"}
+    },
+    {
+      "id": "instarium-cabinet-api",
+      "name": "Вход и покупка в account.instarium.app",
+      "url": "https://account.instarium.app/api/customer/me",
+      "expect_status": 401,
+      "critical": false,
+      "expect_json": {"detail": "Not authenticated"}
+    },
+    {
+      "id": "xorium-cabinet-api",
+      "name": "Вход и покупка в account.xorium.app",
+      "url": "https://account.xorium.app/api/customer/me",
+      "expect_status": 401,
+      "critical": false,
+      "expect_json": {"detail": "Not authenticated"}
+    },
+    {
+      "id": "socium-market-api",
+      "name": "Вход и покупка в market.socium.tools",
+      "url": "https://market.socium.tools/api/customer/me",
+      "expect_status": 401,
+      "critical": false,
+      "expect_json": {"detail": "Not authenticated"}
     }
   ],
   "domains": ["thredium.app", "instarium.app", "xorium.app", "socium.tools"]

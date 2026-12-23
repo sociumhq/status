@@ -307,6 +307,39 @@ class TelegramTest(unittest.TestCase):
             self.assertNotIn("needs:", text, "the watch never waits for Telegram")
 
 
+class ApiBehindThePageTest(unittest.TestCase):
+    """Study 2026-12-23, INFRA В5: the pages of the cabinets opened while signing in and buying answered 502."""
+
+    HOSTS = {"account.thredium.app", "account.socium.tools", "account.instarium.app", "account.xorium.app", "market.socium.tools"}
+
+    def checks(self):
+        found = {}
+        for item in check.load_checks():
+            host, path = check.urllib.parse.urlsplit(item["url"])[1:3]
+            if path == "/api/customer/me":
+                found[host] = item
+        return found
+
+    def test_every_page_with_a_sign_in_has_its_api_checked(self):
+        checks = self.checks()
+        self.assertEqual(set(checks), self.HOSTS)
+        for item in checks.values():
+            self.assertIsNone(check.judge(item, 401, "", b'{"detail":"Not authenticated"}'))
+            for status, body in ((502, b"<html>Bad Gateway</html>"), (200, b"<html>"), (401, b"<html>Authorization Required</html>"),
+                                 (404, b'{"detail":"Not Found"}')):
+                self.assertIsNotNone(check.judge(item, status, "", body), (status, body))
+
+    def test_the_words_of_a_refusal_are_read(self):
+        import io
+
+        body = b'{"detail":"Not authenticated"}'
+        refusal = check.urllib.error.HTTPError("https://account.example/api", 401, "no", {"Location": ""}, io.BytesIO(body))
+        opener = unittest.mock.Mock()
+        opener.open.side_effect = refusal
+        with unittest.mock.patch.object(check.urllib.request, "build_opener", return_value=opener):
+            self.assertEqual(check.fetch("https://account.example/api"), (401, "", body))
+
+
 class ChecksFileTest(unittest.TestCase):
     def test_checks_json_is_valid(self):
         checks = check.load_checks()
