@@ -16,8 +16,15 @@
     },
     {
       "id": "licenses-ready",
-      "name": "Сервер лицензий готов (база, Redis, worker)",
+      "name": "Сервер лицензий готов (база, Redis)",
       "url": "https://licenses.thredium.app/api/v1/health/ready",
+      "expect_status": 200,
+      "critical": true
+    },
+    {
+      "id": "licenses-worker",
+      "name": "Фоновые задачи Admin (письма, оплаты, выдача, тревоги)",
+      "url": "https://licenses.thredium.app/api/v1/health/worker",
       "expect_status": 200,
       "critical": true
     },

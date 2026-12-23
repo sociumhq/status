@@ -11,7 +11,8 @@
 | --- | --- | --- | --- |
 | Проверка лицензий через прокладку, новое имя | `https://licenses.socium.tools/health` | 200 | критично |
 | Проверка лицензий через прокладку | `https://licenses.thredium.app/health` | 200 | критично |
-| Сервер лицензий готов (база, Redis, worker) | `https://licenses.thredium.app/api/v1/health/ready` | 200 | критично |
+| Сервер лицензий готов (база, Redis) | `https://licenses.thredium.app/api/v1/health/ready` | 200 | критично |
+| Фоновые задачи Admin (письма, оплаты, выдача, тревоги) | `https://licenses.thredium.app/api/v1/health/worker` | 200; 503 — главный фоновый процесс молчит больше 3 минут | критично |
 | Сайт Thredium | `https://thredium.app/` | `og:site_name` = Thredium | важно |
 | Кабинет Thredium | `https://account.thredium.app/` | `data-app="cabinet-thredium"` | важно |
 | Старый адрес кабинета Thredium | `https://app.thredium.app/` | 302 на `https://account.thredium.app/` | важно |
